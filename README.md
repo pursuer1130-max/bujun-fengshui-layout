@@ -4,6 +4,20 @@
 
 **v8.1.0** · 按阳宅或阴宅离线检索书籍研读笔记和专题，保留来源、阅读范围和相关章节。
 
+## 国内 AI 快速入口
+
+| 使用场景 | 直接使用 |
+|---|---|
+| 豆包、DeepSeek、腾讯元宝、Kimi、千问、文心助手、智谱清言、讯飞星火 | 打开[中文短提示词](https://raw.githubusercontent.com/pursuer1130-max/bujun-fengshui-layout/main/chat-cn.txt)，复制全文到新对话，再发问题。打不开时用[仓库文本](chat-cn.txt) |
+| 阿里云百炼、腾讯 WorkBuddy 等带技能上传入口的环境 | 下载 [fengshui-photo.zip](https://raw.githubusercontent.com/pursuer1130-max/bujun-fengshui-layout/main/downloads/fengshui-photo.zip)，包内根目录含 `SKILL.md` |
+| Qwen Code、Kimi Code CLI、TRAE 国内版、CodeBuddy、通义灵码等 | 见[国内 Agent 安装、MCP 设置与试用示例](docs/china-agents.md) |
+
+```sh
+npx skills add pursuer1130-max/bujun-fengshui-layout --skill fengshui-photo -a qwen-code kimi-code-cli trae-cn codebuddy lingma
+```
+
+可只保留实际使用的客户端标识。网页聊天版直接使用上面的中文提示词。
+
 ## 从 GitHub 调用
 
 [技能入口](fengshui-photo/SKILL.md) · [纯聊天提示词](https://raw.githubusercontent.com/pursuer1130-max/bujun-fengshui-layout/main/fengshui-photo/portable/通用风水看图提示词.md) · [MCP 配置](examples/mcp.json) · [八字与起卦技能](https://github.com/pursuer1130-max/lizhoubazi)
