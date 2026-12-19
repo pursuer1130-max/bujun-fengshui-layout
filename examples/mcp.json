@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "fengshui-photo": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "git+https://github.com/pursuer1130-max/bujun-fengshui-layout.git@main",
+        "fengshui-photo"
+      ]
+    }
+  }
+}

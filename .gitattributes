@@ -1,0 +1,3 @@
+# Preserve published file bytes on checkout, including historical mixed line endings.
+* whitespace=cr-at-eol
+fengshui-photo/** -text diff

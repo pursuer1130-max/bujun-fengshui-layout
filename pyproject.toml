@@ -1,0 +1,23 @@
+[build-system]
+requires = ["hatchling>=1.26,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "fengshui-photo"
+version = "8.1.0"
+description = "Local Feng Shui reading notes, case search and layout guides for MCP agents"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["mcp>=1.26,<2"]
+
+[project.urls]
+Repository = "https://github.com/pursuer1130-max/bujun-fengshui-layout"
+
+[project.scripts]
+fengshui-photo = "fengshui_photo.scripts.mcp_server:main"
+
+[tool.hatch.build.targets.wheel]
+only-include = ["fengshui-photo"]
+
+[tool.hatch.build.targets.wheel.sources]
+"fengshui-photo" = "fengshui_photo"

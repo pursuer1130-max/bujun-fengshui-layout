@@ -16,7 +16,8 @@ import sys
 import unicodedata
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-DEFAULT_INPUT = Path(__file__).resolve().parents[1] / "references" / "cases" / "cases.jsonl"
+REFERENCES = Path(__file__).resolve().parents[1] / "references"
+DEFAULT_INPUT = REFERENCES / "cases" / "cases.jsonl"
 KIND_ALIASES = {
     "real_claimed": "practice", "reported_practice": "practice",
     "teaching_example": "teaching", "teaching": "teaching",
@@ -345,13 +346,166 @@ def search_records(records, query="", tags=None, limit=5):
             "warning": "These are source-linked reading notes, not verified predictions or proof of health, wealth or life outcomes. Source-text observations must not be presented as images personally inspected."}
 
 
+# The v7/v8 reading notes have distinct schemas. Only query reviewed collections,
+# never their failed attempts, excluded links or the legacy case-count ledger.
+COLLECTIONS = (
+    ("yang", "book-reading-yang.json", "records", "id", "work",
+     ("read_state", "read_scope", "anchors", "knowledge_added", "limits")),
+    ("yang", "cases/commercial-cases.json", "cases", "record_id", "source_title",
+     ("record_kind", "actual_read_scope", "source_note", "rule_ids", "outcome_status", "tags")),
+    ("yang", "cases/exterior-cases.json", "cases", "record_id", "source_title",
+     ("record_kind", "actual_read_scope", "source_note", "rule_ids", "outcome_status", "tags")),
+    ("yang", "cases/method-sources.json", "sources", "id", "title",
+     ("source_role", "reading_status", "coverage", "supports", "verified_point", "not_verified")),
+    ("yin", "book-reading-yin.json", "readings", "book_id", "title",
+     ("edition_and_attribution", "actual_local_line_ranges", "passages", "not_done")),
+    ("yin", "yin-sources.json", "sources", "source_id", "title",
+     ("source_kind", "actual_read_scope", "source_note", "limits")),
+)
+GUIDES = {
+    "yang": ("yangzhai.md", "cases/patterns.md", "cases/commercial-knowledge.md",
+             "cases/exterior-knowledge.md", "cases/method-comparison.md", "book-source-checks.md"),
+    "yin": ("yinzhai.md", "book-source-checks.md"),
+}
+
+
+def _match(terms, text):
+    text = normalized_text(text)
+    # Chinese lists such as 门、主、灶 and 门/主/灶 are often queried as 门主灶.
+    compact = re.sub(r"(?<=[\u3400-\u9fff])[、/](?=[\u3400-\u9fff])", "", text)
+    return [term for term in terms if term in text or term in compact]
+
+
+def _strings(value):
+    """Match note values, not schema names like 'source_note'."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, (list, dict)):
+        for item in value.values() if isinstance(value, dict) else value:
+            yield from _strings(item)
+
+
+def _note(record, id_key, title_key, fields):
+    if not isinstance(record, dict):
+        raise ValueError("expected a reading note")
+    if record.get("read_state") in ("metadata_read_body_not_read", "direct_request_failed"):
+        return None
+    urls = record.get("fixed_revision_urls") or [
+        record.get("fixed_revision_url") or record.get("revision_url") or
+        record.get("canonical_url") or record.get("source_url") or record.get("url")
+    ]
+    if not isinstance(urls, list) or not all(isinstance(url, str) and url.startswith(("https://", "http://"))
+                                            for url in urls):
+        raise ValueError("missing source URL")
+    if not all(isinstance(record[k], str) and record[k].strip() for k in (id_key, title_key)):
+        raise ValueError("missing identifier or title")
+    evidence = {key: record[key] for key in fields}
+    if not all(evidence.values()):
+        raise ValueError("incomplete evidence")
+    for key in ("attribution", "author_or_org", "author", "authors", "author_or_attribution",
+                "author_or_publisher", "material_role", "implementation_status", "existing_record_id", "local_file"):
+        if key in record:
+            evidence[key] = record[key]
+    if "local_reference" in record:
+        evidence["local_file"] = "references/" + record["local_reference"]
+    return {"record_id": record[id_key], "title": record[title_key],
+            "source_urls": urls, "evidence": evidence}
+
+
+def _guide_sections(body, terms):
+    """Find headings by section contents; line numbers are 1-based in the installed file."""
+    headings = list(re.finditer(r"^#{2,3} +(.+)$", body, re.MULTILINE))
+    for index, heading in enumerate(headings):
+        end = headings[index + 1].start() if index + 1 < len(headings) else len(body)
+        section = re.sub(r"\]\([^)]+\)", "]", body[heading.start():end])
+        matched = _match(terms, section)
+        if matched:
+            yield {"heading": heading[1], "line": body.count("\n", 0, heading.start()) + 1,
+                   "matched_terms": matched}
+
+
+def lookup_notes(query, domain="all", limit=5, references=REFERENCES):
+    """Look up local notes and guide sections separately; never add them to case totals."""
+    if not isinstance(query, str) or not query.strip():
+        raise CaseDataError(["lookup requires a nonempty --query"])
+    terms = list(dict.fromkeys(normalized_text(query).split()))
+    if domain not in ("all", "yang", "yin"):
+        raise CaseDataError(["domain must be all, yang or yin"])
+    if type(limit) is not int or not 1 <= limit <= 100:
+        raise CaseDataError(["limit must be between 1 and 100"])
+    hits, guides, warnings = [], [], []
+    domains = GUIDES if domain == "all" else [domain]
+    for area, path, key, id_key, title_key, fields in COLLECTIONS:
+        if area not in domains:
+            continue
+        reference = "references/" + path
+        try:
+            records = json.loads((references / path).read_text(encoding="utf-8-sig"))[key]
+            if not isinstance(records, list) or not records:
+                raise ValueError("empty reading collection")
+        except (OSError, ValueError, KeyError, TypeError):
+            warnings.append(f"{reference}: cannot read collection {key}")
+            continue
+        for index, record in enumerate(records):
+            try:
+                hit = _note(record, id_key, title_key, fields)
+            except (ValueError, KeyError, TypeError):
+                warnings.append(f"{reference}: skipped invalid {key}[{index}]")
+                continue
+            if hit is None:
+                continue
+            text = " ".join(_strings([hit["record_id"], hit["title"], hit["evidence"]]))
+            matched = _match(terms, text)
+            if matched:
+                hits.append(dict(hit, domain=area, reference=reference, matched_terms=matched))
+    for area in domains:
+        for path in GUIDES[area]:
+            reference = "references/" + path
+            try:
+                body = (references / path).read_text(encoding="utf-8-sig")
+                if not body.startswith("# "):
+                    raise ValueError("missing title")
+            except (OSError, ValueError):
+                warnings.append(f"{reference}: cannot read guide")
+                continue
+            for section in _guide_sections(body, terms):
+                # K15 is the burial-ground comparison inside an otherwise residential index.
+                if path == "cases/patterns.md" and not re.match(r"K(?!15)\d\d\b", section["heading"]):
+                    continue
+                if path == "book-source-checks.md":
+                    prefix = "《阳宅" if area == "yang" else "《雪心赋》"
+                    if not section["heading"].startswith(prefix):
+                        continue
+                guides.append(dict(section, domain=area, reference=reference))
+    # Keep the most specific match per source revision. The yin bibliography
+    # and individual passage notes may describe the same text.
+    hits.sort(key=lambda r: -len(r["matched_terms"]))
+    unique = {}
+    for hit in hits:
+        unique.setdefault(tuple(hit["source_urls"]), hit)
+    guides.sort(key=lambda r: (-len(r["matched_terms"]), -len(_match(terms, r["heading"]))))
+    return {"schema_version": 1, "domain": domain, "query": query,
+            "status": "partial" if warnings else ("ok" if hits or guides else "no_match"),
+            "hits": list(unique.values())[:limit], "guides": guides[:limit], "warnings": warnings,
+            "limitations": "命中项是已登记的研读笔记，导读是本包归纳。未联网复核、未验证效验，不计作新增案例。"}
+
+
+class CommandParser(argparse.ArgumentParser):
+    def error(self, message):
+        self.exit(2, json.dumps({"status": "invalid", "errors": [message]}, ensure_ascii=False) + "\n")
+
+
 def main(argv=None):
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--input", type=Path, default=DEFAULT_INPUT, help="UTF-8 JSON array or JSONL")
+    parser = CommandParser(description=__doc__)
+    parser.add_argument("--input", type=Path, help="UTF-8 JSON array or JSONL for audit/search")
     sub = parser.add_subparsers(dest="command", required=True)
+    lookup = sub.add_parser("lookup", help="search bundled reading notes and Markdown guides")
+    lookup.add_argument("--domain", default="all", help="yang, yin or all (default)")
+    lookup.add_argument("--query", default="", help="space-separated terms, ranked by number of matches")
+    lookup.add_argument("--limit", type=int, default=5, help="maximum notes and guide sections each (1–100)")
     for name in ("audit", "search"):
         p = sub.add_parser(name)
         p.add_argument("--input", type=Path, default=argparse.SUPPRESS)
@@ -364,7 +518,12 @@ def main(argv=None):
             p.add_argument("--limit", type=int, default=5)
     args = parser.parse_args(argv)
     try:
-        records, locations = load_records(args.input)
+        if args.command == "lookup":
+            if args.input is not None:
+                raise CaseDataError(["--input only applies to audit and search"])
+            print(json.dumps(lookup_notes(args.query, args.domain, args.limit), ensure_ascii=False, indent=2))
+            return 0
+        records, locations = load_records(args.input or DEFAULT_INPUT)
         validate_records(records, locations)
         if args.command == "audit":
             result = audit_records(records, args.target, locations)
