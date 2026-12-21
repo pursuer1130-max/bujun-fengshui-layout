@@ -4,6 +4,8 @@
 
 **v8.1.0** · 按阳宅或阴宅离线检索书籍研读笔记和专题，保留来源、阅读范围和相关章节。
 
+**[在豆包试用卜君风水布局](https://github.com/pursuer1130-max/lizhoubazi/blob/main/docs/doubao.md#卜君风水布局)** · 复制示例到新对话，或下载[豆包插件包](downloads/doubao-fengshui-photo.zip)装到自己的账号。商店尚未上架。
+
 ## 国内 AI 快速入口
 
 | 使用场景 | 直接使用 |
